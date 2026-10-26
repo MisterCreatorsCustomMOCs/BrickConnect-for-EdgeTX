@@ -235,13 +235,13 @@ local function button(x, y, w, h, label, fn, style)
 end
 
 local function header(title, sub, backFn)
-  box(0, 0, W, 44, C_DARK)
-  box(0, 42, W, 2, C_ORANGE)
-  text(12, 4, title, MIDSIZE + BOLD + C_ORANGE)
-  text(12, 28, sub or ("by " .. BRAND), SMLSIZE + C_GREY)
+  box(0, 0, W, 46, C_DARK)
+  box(0, 44, W, 2, C_ORANGE)
+  text(12, 5, title, BOLD + C_ORANGE)
+  text(12, 26, sub or ("by " .. BRAND), SMLSIZE + C_GREY)
   -- Schliessen / Zurueck oben rechts (PL18 hat keine Return-Taste)
-  box(W - 48, 4, 40, 34, C_CARD2)
-  text(W - 28, 21, backFn and "<" or "X", CENTER + VCENTER + BOLD + C_TEXT)
+  box(W - 48, 5, 40, 34, C_CARD2)
+  text(W - 28, 22, backFn and "<" or "X", CENTER + VCENTER + BOLD + C_TEXT)
   hit(W - 56, 0, 56, 44, backFn or function() return "exit" end)
 end
 
@@ -559,7 +559,9 @@ local function drawKbd()
     kbd.text = string.sub(kbd.text, 1, -2)
   end)
   button(8 + 3 * (bw + gap), y, bw, kh, "OK", function()
-    local name = kbd.text:gsub("^%s+", ""):gsub("%s+$", "")
+    -- EdgeTX-Lua hat keine String-Methoden (s:gsub), daher string.gsub
+    local name = string.gsub(kbd.text, "^%s+", "")
+    name = string.gsub(name, "%s+$", "")
     if #name == 0 then
       showToast("Name darf nicht leer sein")
       return
