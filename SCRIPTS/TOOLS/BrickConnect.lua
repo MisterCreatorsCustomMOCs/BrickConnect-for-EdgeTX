@@ -1,4 +1,4 @@
--- Brick Connect v2.1 for EdgeTX (Flysky Paladin PL18 / PL18EV)
+-- Brick Connect v2.2 for EdgeTX (Flysky Paladin PL18 / PL18EV)
 -- Pairs, names and assigns BuWizz 2.0 / 3.0, SBrick / SBrick Plus and
 -- LEGO Powered Up hubs (Technic, City, BOOST Move Hub, DUPLO train) per model
 -- through the MC Brick Bridge (internal CRSF module on the Bluetooth port).
@@ -13,7 +13,7 @@
 local toolName = "TNS|Brick Connect|TNE"
 
 local APP_NAME = "Brick Connect"
-local VERSION  = "v2.1"
+local VERSION  = "v2.2"
 local AUTHOR   = "MisterCreators Custom MOCs"
 
 ---------------------------------------------------------------------
@@ -79,6 +79,7 @@ local TXT = {
     recal = "Neu kalibrieren", recalDone = "Servos werden neu kalibriert",
     servoHint1 = "Servo: fährt beim Verbinden an beide Anschläge,",
     servoHint2 = "Mitte = Null.  Servo 90: +/-90 Grad, ohne Anschlag",
+    pfPort = "Power Functions - immer Leistung",
     duploMotor = "Fahrmotor", duploLight = "Licht: hoch weiß, runter rot",
     duploSound = "Sound: hoch Hupe, runter Dampf",
     angular = "Winkelmotor",
@@ -127,6 +128,7 @@ local TXT = {
     recal = "Calibrate again", recalDone = "Servos are calibrated again",
     servoHint1 = "Servo: runs to both end stops when connecting,",
     servoHint2 = "middle = centre.  Servo 90: +/-90 deg, no stops",
+    pfPort = "Power Functions - always power",
     duploMotor = "Drive motor", duploLight = "Light: up white, down red",
     duploSound = "Sound: up horn, down steam",
     angular = "angular motor",
@@ -239,6 +241,8 @@ local function typeTxt(t)
 end
 
 local function isLego(t) return t and t >= 20 and t <= 29 end
+-- devices with the ports screen (port modes): LEGO hubs and BuWizz 3.0
+local function hasPorts(t) return isLego(t) or t == 3 end
 local function isBuWizz(t) return t == 0 or t == 2 or t == 3 end
 local function canBlink(t) return t == 3 or isLego(t) end
 
@@ -788,7 +792,7 @@ local function drawDetail()
          (s and s > 1) and "normal" or "off", true)
   button(x1 + hw + gap, y, hw, bh, T("down"), function() send(0x0B, { idx, 1 }) end,
          (s and s < bridge.nslots) and "normal" or "off", true)
-  if isLego(e.type) then
+  if hasPorts(e.type) then
     button(x2, y, hw, bh, T("ports"), function()
       portInfo = nil
       lastPorts = 0
@@ -819,14 +823,19 @@ local function drawPorts()
   local p = (portInfo and portInfo.idx == idx) and portInfo or nil
   local conn = p and p.conn
   local _, sl = slotOf(idx)
-  local n = (e.type == 23) and 3 or ((e.type == 21) and 2 or 4)
+  local n = (e.type == 23) and 3 or ((e.type == 21) and 2 or ((e.type == 3) and 6 or 4))
+  local bw3 = (e.type == 3)
 
   local y = 44
+  local rh = (n > 4) and 36 or 46
   if not conn then
-    text(W / 2, y + 2, T("notConn"), CENTER + SMLSIZE + C.accent)
-    y = y + 22
+    if n > 4 then
+      text(W - 60, 9, T("notConn"), RIGHT + SMLSIZE + C.accent)
+    else
+      text(W / 2, y + 2, T("notConn"), CENTER + SMLSIZE + C.accent)
+      y = y + 22
+    end
   end
-  local rh = 46
   for k = 1, n do
     rect(6, y, W - 12, rh - 4, C.bar)
     local io = p and p.io[k] or 0
@@ -836,8 +845,12 @@ local function drawPorts()
       local lbl = ({ T("duploMotor"), T("duploLight"), T("duploSound") })[k]
       text(16, y + 11, chTxt, SMLSIZE + C.accent)
       text(70, y + 11, lbl, C.white)
+    elseif bw3 and k > 4 then
+      text(16, y + 3, tostring(k), MIDSIZE + C.white)
+      text(46, y + 3, chTxt, SMLSIZE + C.accent)
+      text(46, y + 19, T("pfPort"), SMLSIZE + C.text)
     else
-      text(16, y + 3, PORT_LETTERS[k], MIDSIZE + C.white)
+      text(16, y + (n > 4 and 0 or 3), bw3 and tostring(k) or PORT_LETTERS[k], MIDSIZE + C.white)
       text(46, y + 3, chTxt, SMLSIZE + C.accent)
       local dev
       if not conn then dev = "-"
@@ -846,13 +859,13 @@ local function drawPorts()
         dev = IO_NAMES[io] or string.format("0x%02X", io)
         if ANGULAR[io] then dev = dev .. " " .. T("angular") end
       end
-      text(46, y + 21, dev, SMLSIZE + C.text)
+      text(46, y + (n > 4 and 18 or 21), dev, SMLSIZE + C.text)
 
       local mode = e.pmode[k] or 0
       local sv = p and p.sv[k] or 0
       if mode ~= 0 and conn and SV_KEYS[sv] then
         local c = (sv == 2) and C.ok or ((sv == 1) and C.accent or C.danger)
-        text(W - 168, y + 13, T(SV_KEYS[sv]), RIGHT + SMLSIZE + c)
+        text(W - 168, y + (n > 4 and 9 or 13), T(SV_KEYS[sv]), RIGHT + SMLSIZE + c)
       end
       -- mode: only for motors with encoder (or while nothing is known)
       local canServo = (not conn) or io == 0 or TACHO[io]

@@ -2,7 +2,7 @@
 
 # Brick Connect
 
-**Version 2.1** · EdgeTX Lua tool for the **MC Brick Bridge** · made for the Flysky Paladin PL18 EV (EdgeTX)
+**Version 2.2** · EdgeTX Lua tool for the **MC Brick Bridge** · made for the Flysky Paladin PL18 EV (EdgeTX)
 
 **Author:** MisterCreators Custom MOCs
 
@@ -22,7 +22,7 @@ The **MC Brick Bridge** is a small ESP32 board on the Bluetooth port of the Pala
 
 | Device | Channels | Ports |
 |--------|----------|-------|
-| BuWizz 3.0 | 6 | 1–4 Powered Up, 5–6 Power Functions |
+| BuWizz 3.0 | 6 | 1–4 Powered Up (servo possible), 5–6 Power Functions |
 | BuWizz 2.0 | 4 | outputs 1–4 |
 | SBrick / SBrick Plus | 4 | A–D |
 | LEGO Technic Hub (88012) | 4 | A–D |
@@ -36,7 +36,7 @@ The **MC Brick Bridge** is a small ESP32 board on the Bluetooth port of the Pala
 - **One set per model.** The model's receiver number selects which devices are connected.
 - **Automatic channels.** Channels CH1–16 are assigned in list order.
 - **Your own names.** Use "Crane" or "Tracks" instead of a Bluetooth address. The bridge remembers up to 100 devices.
-- **Servo steering on LEGO hubs.** Every port with an encoder motor (Technic L/XL, angular motors, BOOST motors) can be switched from *Power* to *Servo*: the motor finds both end stops when the hub connects, and the stick then moves the steering between them. *Servo 90* turns ±90° without end stops (turret, wheel).
+- **Servo steering on LEGO hubs and the BuWizz 3.0.** Every port with an encoder motor (Technic L/XL, angular motors, BOOST motors) can be switched from *Power* to *Servo*: the motor finds both end stops when the hub connects, and the stick then moves the steering between them. *Servo 90* turns ±90° without end stops (turret, wheel).
 - **Connect and disconnect** a single device without removing it from the model.
 - **Power** (Slow / Normal / Fast / Ludicrous on BuWizz, 40–100 % on the others) and **stop mode** (brake / coast) for each device.
 - **Blink** makes a BuWizz 3.0 or the light of a LEGO hub flash, so you can see which one it is. When connected, LEGO hubs and the BuWizz 3.0 light up in orange.
@@ -47,7 +47,7 @@ The **MC Brick Bridge** is a small ESP32 board on the Bluetooth port of the Pala
 ## Requirements
 
 - Flysky Paladin PL18 EV with **EdgeTX** and the **internal CRSF patch** (internal RF module on the Bluetooth port)
-- **MC Brick Bridge 2.0** connected to the Bluetooth port (with bridge firmware 1.x the tool asks you to update)
+- **MC Brick Bridge 2.2** connected to the Bluetooth port (with bridge firmware 1.x the tool asks you to update)
 - In the model: **Model → Internal RF → CRSF** switched on
 
 ## Installation
@@ -92,14 +92,19 @@ Tap a device on the main screen to open its details:
 | **Power** | BuWizz: Slow, Normal, Fast, Ludicrous · SBrick and LEGO: 40, 65, 85 or 100 % |
 | **Stop** | Brake or coast when the stick is centered or the signal is lost |
 | **Move up / Move down** | Changes the order, and with it the channel blocks |
-| **Ports** | LEGO hubs only: attached motors and the mode of every port |
+| **Ports** | LEGO hubs and BuWizz 3.0: attached motors and the mode of every port |
 | **Forget** | Removes the device from all models (asks first) |
 
 ![Keyboard](images/keyboard.png)
 
-### 4. Ports of a LEGO hub (servo steering)
+### 4. Ports of a LEGO hub or BuWizz 3.0 (servo steering)
 
-![Ports](images/ports.png)
+<p>
+  <img src="images/ports.png" alt="Ports of a Technic Hub" width="49%">
+  <img src="images/ports_buwizz3.png" alt="Ports of a BuWizz 3.0" width="49%">
+</p>
+
+On the **BuWizz 3.0**, ports 1–4 (Powered Up) have the same modes, and the BuWizz holds the servo position itself. Ports 5–6 (Power Functions) always run as power. Every port starts as **Power**, so motors keep working as before until you change a port.
 
 The ports screen shows what is plugged into each port of the hub. Tap the button on the right to change the mode:
 
@@ -145,6 +150,7 @@ The screenshots were rendered with a simulator. Fonts on the real transmitter ma
 
 ## Changelog
 
+- **v2.2**: Ports screen and servo mode for the BuWizz 3.0 (Powered Up ports 1–4, needs MC Brick Bridge 2.2).
 - **v2.1**: The bridge remembers up to 100 devices (needs MC Brick Bridge 2.1). The device list loads faster.
 - **v2.0**: Renamed from *BuWizz Connect* to *Brick Connect*. Supports SBrick / SBrick Plus and LEGO Technic, City, BOOST and DUPLO hubs. Up to 8 devices per model. Servo mode for LEGO encoder motors. Needs MC Brick Bridge 2.0.
 - **v1.1**: Design matches RC Box PortFinder. English and German. Fixed renaming on the radio.
