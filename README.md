@@ -2,7 +2,7 @@
 
 # Brick Connect
 
-**Version 2.2** · EdgeTX Lua tool for the **MC Brick Bridge** · made for the Flysky Paladin PL18 EV (EdgeTX)
+**Version 2.3** · EdgeTX Lua tool for the **MC Brick Bridge** · made for the Flysky Paladin PL18 EV (EdgeTX)
 
 **Author:** MisterCreators Custom MOCs
 
@@ -66,6 +66,8 @@ The tool creates a small settings file, `/SCRIPTS/TOOLS/BrickConnect.cfg`, which
 ### 1. Give every model its own receiver number
 
 Go to **Model → Internal RF → Receiver** and set a number from 0 to 63 that no other model uses. The bridge stores the device list under this number. Models with the same number share the same devices.
+
+Brick Connect checks this when it starts: it reads the receiver number of the internal module from all model files in `/MODELS` on the SD card. If another model already uses the number of the current model, it shows which model that is and offers the next free number (*Use no. X*). With the new number the model gets its own, empty device list, so you add its devices again. *Keep* leaves everything as it is. The check covers all models on the SD card, also models that don't use the bridge.
 
 ### 2. Add a device
 
@@ -150,6 +152,7 @@ The screenshots were rendered with a simulator. Fonts on the real transmitter ma
 
 ## Changelog
 
+- **v2.3**: checks on start that the receiver number of the model is unique on the SD card and offers the next free one; the new number is sent to the bridge right away.
 - **v2.2**: Ports screen and servo mode for the BuWizz 3.0 (Powered Up ports 1–4, needs MC Brick Bridge 2.2).
 - **v2.1**: The bridge remembers up to 100 devices (needs MC Brick Bridge 2.1). The device list loads faster.
 - **v2.0**: Renamed from *BuWizz Connect* to *Brick Connect*. Supports SBrick / SBrick Plus and LEGO Technic, City, BOOST and DUPLO hubs. Up to 8 devices per model. Servo mode for LEGO encoder motors. Needs MC Brick Bridge 2.0.

@@ -1,9 +1,11 @@
--- Brick Connect v2.2 for EdgeTX (Flysky Paladin PL18 / PL18EV)
+-- Brick Connect v2.3 for EdgeTX (Flysky Paladin PL18 / PL18EV)
 -- Pairs, names and assigns BuWizz 2.0 / 3.0, SBrick / SBrick Plus and
 -- LEGO Powered Up hubs (Technic, City, BOOST Move Hub, DUPLO train) per model
 -- through the MC Brick Bridge (internal CRSF module on the Bluetooth port).
 --
 -- Every model (receiver number) has its own list of up to 8 devices.
+-- On start the tool checks that no other model on the SD card uses the same
+-- receiver number and offers the next free one.
 -- Channels are assigned in list order (max. 16): BuWizz 3.0 = 6,
 -- BuWizz 2.0 / SBrick / Technic Hub / BOOST = 4, DUPLO train = 3, City Hub = 2.
 --
@@ -13,7 +15,7 @@
 local toolName = "TNS|Brick Connect|TNE"
 
 local APP_NAME = "Brick Connect"
-local VERSION  = "v2.2"
+local VERSION  = "v2.3"
 local AUTHOR   = "MisterCreators Custom MOCs"
 
 ---------------------------------------------------------------------
@@ -30,6 +32,8 @@ local ADDR_RADIO  = 0xEA
 local LIB_MAX     = 100         -- updated from the bridge (INFO)
 local SLOTS_MAX   = 8
 local PER_PAGE    = 4           -- devices per page on the main screen
+local MODELS_DIR  = "/MODELS"
+local RX_MAX      = 63          -- highest receiver number (bridge: 0..63)
 
 ---------------------------------------------------------------------
 -- Texts
@@ -37,6 +41,12 @@ local PER_PAGE    = 4           -- devices per page on the main screen
 local TXT = {
   de = {
     receiver = "Empfänger-Nr. %d",
+    rxTitle = "Empfänger-Nr. doppelt",
+    rxQ1 = "Empfänger-Nr. %d wird auch von  %s  benutzt.",
+    rxQ2 = "Modelle mit derselben Nummer teilen sich ihre Geräte.",
+    rxQ3 = "Mit Nr. %d bekommt dieses Modell eine eigene, leere Geräteliste.",
+    rxTake = "Nr. %d nehmen", rxKeep = "Beibehalten", rxSet = "Empfänger-Nr. %d eingestellt",
+    rxMore = "%s und %d weitere", rxFull = "Keine freie Empfänger-Nr. mehr",
     noRf1 = "Internes HF ist in diesem Modell nicht aktiv.",
     noRf2 = "Modell > Internes HF > CRSF einschalten.",
     noBridge1 = "Keine Antwort von der MC Brick Bridge.",
@@ -86,6 +96,12 @@ local TXT = {
   },
   en = {
     receiver = "Receiver %d",
+    rxTitle = "Receiver number used twice",
+    rxQ1 = "Receiver %d is also used by  %s.",
+    rxQ2 = "Models with the same number share their devices.",
+    rxQ3 = "With no. %d this model gets its own, empty device list.",
+    rxTake = "Use no. %d", rxKeep = "Keep", rxSet = "Receiver number %d set",
+    rxMore = "%s and %d more", rxFull = "No free receiver number left",
     noRf1 = "The internal RF module is off in this model.",
     noRf2 = "Model > Internal RF > CRSF.",
     noBridge1 = "No answer from the MC Brick Bridge.",
@@ -164,7 +180,7 @@ local TACHO = { [0x26] = true, [0x27] = true, [0x2E] = true, [0x2F] = true, [0x3
 local W, H
 local C = {}
 local lang = "en"
-local screen = "main"     -- main | scan | lib | detail | ports | kbd | confirm
+local screen = "main"     -- main | scan | lib | detail | ports | kbd | confirm | rxnum
 local buttons = {}
 local exitReq = false
 local toast, toastUntil = nil, 0
@@ -184,6 +200,8 @@ local lastPorts = 0
 local portInfo = nil      -- answer of PORTS for the device in the detail screen
 local detailIdx
 local kbd = { text = "", shift = true }
+local rx = nil            -- receiver number check: { cur, free, other, count }
+local rxPush = nil        -- model select frame for the bridge (after a change)
 
 local function T(k) return TXT[lang][k] or k end
 
@@ -299,6 +317,111 @@ end
 ---------------------------------------------------------------------
 -- Bridge communication
 ---------------------------------------------------------------------
+---------------------------------------------------------------------
+-- Receiver number check
+---------------------------------------------------------------------
+-- The model files (/MODELS/*.yml) hold the receiver number of the internal
+-- module in the header:   header: / modelId: / 0: / val: <n>
+-- (a missing entry means 0).
+local function readModelFile(path)
+  local f = io.open(path, "r")
+  if not f then return nil end
+  local s = io.read(f, 2048) or ""
+  io.close(f)
+  local name, id = nil, 0
+  local inHeader, inId, idx = false, false, nil
+  for line in string.gmatch(s, "[^\r\n]+") do
+    local ind = string.len(string.match(line, "^%s*") or "")
+    if ind == 0 then
+      inHeader = (string.match(line, "^header:") ~= nil)
+      inId = false
+      if not inHeader and name then break end
+    elseif inHeader then
+      local n = string.match(line, "^%s+name:%s*\"(.*)\"%s*$") or string.match(line, "^%s+name:%s*(.-)%s*$")
+      if n and not inId then name = n end
+      if string.match(line, "^%s+modelId:") then
+        inId, idx = true, nil
+        id = 0
+      elseif inId then
+        local i = string.match(line, "^%s+(%d+):%s*$")
+        if i then idx = tonumber(i) end
+        local v = string.match(line, "^%s+val:%s*(%d+)")
+        if v and idx == 0 then id = tonumber(v) end
+        if not i and not v then inId = false end
+      end
+    end
+  end
+  return name, id
+end
+
+local function checkRxNum()
+  if not (model and model.getModule and model.getInfo and dir) then return end
+  local m = model.getModule(0)
+  local info = model.getInfo()
+  if not m or not info or m.modelId == nil then return end
+  local cur = m.modelId
+  local curFile = string.lower(info.filename or "")
+  local it = dir(MODELS_DIR)
+  if not it then return end
+  local used = {}
+  local other, count = nil, 0
+  for fname in it do
+    local low = string.lower(fname)
+    if string.sub(low, -4) == ".yml" and low ~= curFile and low ~= "models.yml" then
+      local name, id = readModelFile(MODELS_DIR .. "/" .. fname)
+      if id then
+        used[id] = true
+        if id == cur then
+          count = count + 1
+          if not other then other = name or fname end
+        end
+      end
+    end
+  end
+  if count == 0 then return end
+  local free
+  for n = 1, RX_MAX do
+    if not used[n] then free = n; break end
+  end
+  rx = { cur = cur, free = free, other = other, count = count }
+  screen = "rxnum"
+end
+
+-- CRC8 with polynomial 0xBA (CRSF command frames), plain arithmetic
+local function crc8BA(t)
+  local crc = 0
+  for i = 1, #t do
+    -- crc = crc xor byte
+    local x, y, r, bit = crc, t[i], 0, 1
+    for _ = 1, 8 do
+      if (x % 2) ~= (y % 2) then r = r + bit end
+      x, y, bit = math.floor(x / 2), math.floor(y / 2), bit * 2
+    end
+    crc = r
+    for _ = 1, 8 do
+      if crc >= 128 then
+        local v, p2, rr, bb = (crc * 2) % 256, 0xBA, 0, 1
+        for _ = 1, 8 do
+          if (v % 2) ~= (p2 % 2) then rr = rr + bb end
+          v, p2, bb = math.floor(v / 2), math.floor(p2 / 2), bb * 2
+        end
+        crc = rr
+      else
+        crc = (crc * 2) % 256
+      end
+    end
+  end
+  return crc
+end
+
+local function setRxNum(n)
+  model.setModule(0, { modelId = n })
+  -- tell the bridge right away (EdgeTX sends the number only after a model change)
+  local data = { ADDR_MODULE, ADDR_RADIO, 0x10, 0x05, n, crc8BA({ 0x32, ADDR_MODULE, ADDR_RADIO, 0x10, 0x05, n }) }
+  rxPush = data
+  bridge.model = n
+end
+
 local function send(cmd, args)
   local data = { ADDR_MODULE, ADDR_RADIO, cmd }
   if args then
@@ -458,7 +581,16 @@ local function comm()
     lastPorts = t
   end
 
-  if #queue > 0 then
+  if rxPush then
+    local avail = crossfireTelemetryPush()
+    if avail then
+      crossfireTelemetryPush(0x32, rxPush)
+      rxPush = nil
+      lastStatus = 0     -- show the (new) device list right away
+    elseif avail == nil then
+      rxPush = nil
+    end
+  elseif #queue > 0 then
     local avail = crossfireTelemetryPush()
     if avail then
       crossfireTelemetryPush(FRAME, table.remove(queue, 1))
@@ -964,6 +1096,30 @@ local function drawKbd()
   drawToast(48)
 end
 
+local function drawRxNum()
+  titleBar(T("rxTitle"))
+  local who = rx.other or "?"
+  if rx.count > 1 then who = string.format(T("rxMore"), who, rx.count - 1) end
+  text(W / 2, 62, string.format(T("rxQ1"), rx.cur, who), CENTER + C.white)
+  text(W / 2, 94, T("rxQ2"), CENTER + SMLSIZE + C.text)
+  if rx.free then
+    text(W / 2, 116, string.format(T("rxQ3"), rx.free), CENTER + SMLSIZE + C.text)
+  else
+    text(W / 2, 116, T("rxFull"), CENTER + SMLSIZE + C.danger)
+  end
+  local bw = (W - 18) / 2
+  button(6, 170, bw, 46, T("rxKeep"), function() screen = "main" end)
+  if rx.free then
+    local n = rx.free
+    button(12 + bw, 170, bw, 46, string.format(T("rxTake"), n), function()
+      setRxNum(n)
+      toastMsg(string.format(T("rxSet"), n))
+      screen = "main"
+      page = 0
+    end, "primary")
+  end
+end
+
 ---------------------------------------------------------------------
 -- Tool functions
 ---------------------------------------------------------------------
@@ -984,6 +1140,7 @@ local function init()
   C.ok      = lcd.RGB(90, 200, 120)
   loadCfg()
   send(0x0F)
+  if crsfActive() then checkRxNum() end
 end
 
 local function run(event, touchState)
@@ -1017,6 +1174,7 @@ local function run(event, touchState)
   elseif screen == "ports" then drawPorts()
   elseif screen == "kbd" then drawKbd()
   elseif screen == "confirm" then drawConfirm()
+  elseif screen == "rxnum" then drawRxNum()
   end
   return 0
 end
