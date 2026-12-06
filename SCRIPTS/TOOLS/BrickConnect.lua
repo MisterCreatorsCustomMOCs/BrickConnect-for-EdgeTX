@@ -1,4 +1,4 @@
--- Brick Connect v2.3 for EdgeTX (Flysky Paladin PL18 / PL18EV)
+-- Brick Connect v2.4 for EdgeTX (Flysky Paladin PL18 / PL18EV)
 -- Pairs, names and assigns BuWizz 2.0 / 3.0, SBrick / SBrick Plus and
 -- LEGO Powered Up hubs (Technic, City, BOOST Move Hub, DUPLO train) per model
 -- through the MC Brick Bridge (internal CRSF module on the Bluetooth port).
@@ -9,13 +9,18 @@
 -- Channels are assigned in list order (max. 16): BuWizz 3.0 = 6,
 -- BuWizz 2.0 / SBrick / Technic Hub / BOOST = 4, DUPLO train = 3, City Hub = 2.
 --
+-- Firmware screen: updates the bridge itself from /BRICKBRIDGE/*-ota.bin
+-- (bridge 2.3 or newer). The update code is in BrickConnect/update.lua and is
+-- only loaded while that screen is open.
+--
 -- by MisterCreators Custom MOCs - mistercreator.de
 --
 -- Install: /SCRIPTS/TOOLS/BrickConnect.lua
+--          /SCRIPTS/TOOLS/BrickConnect/update.lua
 local toolName = "TNS|Brick Connect|TNE"
 
 local APP_NAME = "Brick Connect"
-local VERSION  = "v2.3"
+local VERSION  = "v2.4"
 local AUTHOR   = "MisterCreators Custom MOCs"
 
 ---------------------------------------------------------------------
@@ -34,6 +39,8 @@ local SLOTS_MAX   = 8
 local PER_PAGE    = 4           -- devices per page on the main screen
 local MODELS_DIR  = "/MODELS"
 local RX_MAX      = 63          -- highest receiver number (bridge: 0..63)
+local FW_DIR      = "/BRICKBRIDGE"                        -- bridge firmware (-ota.bin)
+local UPD_FILE    = "/SCRIPTS/TOOLS/BrickConnect/update.lua"
 
 ---------------------------------------------------------------------
 -- Texts
@@ -93,6 +100,8 @@ local TXT = {
     duploMotor = "Fahrmotor", duploLight = "Licht: hoch weiß, runter rot",
     duploSound = "Sound: hoch Hupe, runter Dampf",
     angular = "Winkelmotor",
+    fwBtn = "Firmware", fwNew = "Update!", fwAvail = "Bridge-Update verfügbar: %s",
+    noModule = "update.lua fehlt in /SCRIPTS/TOOLS/BrickConnect",
   },
   en = {
     receiver = "Receiver %d",
@@ -148,6 +157,8 @@ local TXT = {
     duploMotor = "Drive motor", duploLight = "Light: up white, down red",
     duploSound = "Sound: up horn, down steam",
     angular = "angular motor",
+    fwBtn = "Firmware", fwNew = "Update!", fwAvail = "Bridge update available: %s",
+    noModule = "update.lua missing in /SCRIPTS/TOOLS/BrickConnect",
   },
 }
 
@@ -161,6 +172,7 @@ local TYPES = {
   [20] = "Technic Hub", [21] = "City Hub", [22] = "BOOST Move Hub", [23] = "DUPLO Train",
 }
 local PORT_LETTERS = { "A", "B", "C", "D" }
+local CHIPS = { [0] = "ESP32", [2] = "ESP32-S2", [5] = "ESP32-C3", [9] = "ESP32-S3" }
 
 -- LEGO devices that can be attached to a hub port
 local IO_NAMES = {
@@ -180,14 +192,15 @@ local TACHO = { [0x26] = true, [0x27] = true, [0x2E] = true, [0x2F] = true, [0x3
 local W, H
 local C = {}
 local lang = "en"
-local screen = "main"     -- main | scan | lib | detail | ports | kbd | confirm | rxnum
+local screen = "main"     -- main | scan | lib | detail | ports | kbd | confirm | rxnum | fw
 local buttons = {}
 local exitReq = false
 local toast, toastUntil = nil, 0
 local page = 0
 
 local bridge = { ok = false, model = 0, scanState = 0, scanCount = 0, ver = -1,
-                 nslots = 0, slots = {}, lastRx = 0, proto = nil, firstRx = 0 }
+                 nslots = 0, slots = {}, lastRx = 0, proto = nil, firstRx = 0,
+                 fw = nil, chip = nil, ota = nil }   -- firmware version, chip, OTA possible
 local lib = {}            -- [0..23]
 local libVer = -2
 local scan = {}
@@ -202,6 +215,9 @@ local detailIdx
 local kbd = { text = "", shift = true }
 local rx = nil            -- receiver number check: { cur, free, other, count }
 local rxPush = nil        -- model select frame for the bridge (after a change)
+local fwFiles = {}        -- bridge firmware files on the SD card
+local fwHinted = false    -- "update available" shown once
+local fw = nil            -- update module while the firmware screen is open
 
 local function T(k) return TXT[lang][k] or k end
 
@@ -282,6 +298,84 @@ local function battTxt(sl)
     return s
   end
   if sl.pct then return sl.pct .. " %" end
+  return nil
+end
+
+local function cstr(d, from, to)
+  local t = {}
+  for i = from, to or #d do
+    local b = d[i]
+    if not b or b == 0 then break end
+    t[#t + 1] = string.char(b)
+  end
+  return table.concat(t)
+end
+
+local function chipTxt(c)
+  if c == nil then return "?" end
+  return CHIPS[c] or ("Chip " .. c)
+end
+
+-- "2.3.0" -> comparable number
+local function verNum(v)
+  local a, b, c = string.match(v or "", "^(%d+)%.(%d+)%.?(%d*)")
+  if not a then return 0 end
+  return tonumber(a) * 10000 + tonumber(b) * 100 + (tonumber(c) or 0)
+end
+
+---------------------------------------------------------------------
+-- Bridge firmware files on the SD card
+---------------------------------------------------------------------
+-- An ESP-IDF application image starts with 0xE9 (header), the chip id is at
+-- byte 12/13 and the app description (magic 0xABCD5432) at byte 32:
+-- version at 48 (32 bytes), project name at 80 (32 bytes).
+local function readHeader(path)
+  local f = io.open(path, "r")
+  if not f then return nil end
+  local s = io.read(f, 112) or ""
+  io.close(f)
+  if #s < 112 then return nil end
+  local d = { string.byte(s, 1, 112) }
+  local e = { ok = false }
+  if d[1] ~= 0xE9 then return e end
+  if d[33] ~= 0x32 or d[34] ~= 0x54 or d[35] ~= 0xCD or d[36] ~= 0xAB then return e end
+  e.chip = d[13] + d[14] * 256
+  e.ver = cstr(d, 49, 80)
+  e.project = cstr(d, 81, 112)
+  e.ok = (e.project == "mc-brick-bridge")
+  return e
+end
+
+local function scanFiles()
+  local files = {}
+  if not dir then return files end
+  local it = dir(FW_DIR)          -- nil when the folder does not exist
+  if not it then return files end
+  for name in it do
+    local low = string.lower(name)
+    if string.sub(low, -4) == ".bin" then
+      local path = FW_DIR .. "/" .. name
+      local info = fstat and fstat(path)
+      local size = info and info.size or 0
+      local h = readHeader(path)
+      files[#files + 1] = {
+        name = name, path = path, size = size,
+        ok = h and h.ok or false, chip = h and h.chip, ver = h and h.ver or "?",
+      }
+    end
+  end
+  table.sort(files, function(a, b) return verNum(a.ver) > verNum(b.ver) end)
+  return files
+end
+
+-- newest firmware on the SD card that fits the bridge and is newer than its own
+local function updateAvail()
+  if not (bridge.ota and bridge.fw and bridge.chip ~= nil) then return nil end
+  local cur = verNum(bridge.fw)
+  for i = 1, #fwFiles do
+    local e = fwFiles[i]
+    if e.ok and e.chip == bridge.chip and verNum(e.ver) > cur then return e.ver end
+  end
   return nil
 end
 
@@ -487,6 +581,14 @@ local function handleFrame(d)
     bridge.proto = d[10] or 2
     SLOTS_MAX = d[7] or SLOTS_MAX
     LIB_MAX = d[8] or LIB_MAX
+    bridge.fw = string.format("%d.%d.%d", d[4] or 0, d[5] or 0, d[6] or 0)
+    bridge.chip = d[11]
+    bridge.ota = (d[12] == 1)          -- 2.3+: update from the radio possible
+    if not fwHinted then
+      local v = updateAvail()
+      if v then toastMsg(string.format(T("fwAvail"), v)) end
+      fwHinted = true
+    end
   elseif not bridge.proto then
     return              -- old firmware: the frames have a different layout
 
@@ -620,17 +722,25 @@ local function closeButton()
     lcd.drawLine(F(cx - s + o), F(cy - s), F(cx + s + o), F(cy + s), SOLID, C.white)
     lcd.drawLine(F(cx - s + o), F(cy + s), F(cx + s + o), F(cy - s), SOLID, C.white)
   end
-  addBtn(x, 0, bw, 38, function() exitReq = true end)
+  addBtn(x, 0, bw, 38, function()
+    if fw then fw.onClose() end      -- stops a running bridge update first
+    exitReq = true
+  end)
 end
 
-local function titleBar(title, backFn)
+local function titleBar(title, backFn, sub)
   rect(0, 0, W, 38, C.bar)
   local tx = 12
   if backFn then
     button(0, 0, 44, 38, "<", backFn)
     tx = 54
   end
-  if title then text(tx, 9, title, C.white) end
+  if title and sub then
+    text(tx, 2, title, C.white)
+    text(tx, 21, sub, SMLSIZE + C.text)
+  elseif title then
+    text(tx, 9, title, C.white)
+  end
   closeButton()
 end
 
@@ -704,6 +814,54 @@ local function startScan()
   page = 0
 end
 
+-- firmware screen: load the update module, Brick Connect pauses its own
+-- communication until the module is closed again
+local function openFw()
+  local chunk = loadScript and loadScript(UPD_FILE)
+  if not chunk then
+    toastMsg(T("noModule"))
+    return
+  end
+  fwFiles = scanFiles()
+  queue = {}
+  local make = chunk()          -- update.lua returns a function(ctx)
+  fw = make({
+    W = W, H = H, C = C, F = F, rect = rect, text = text, addBtn = addBtn, button = button,
+    titleBar = titleBar, bottomBar = bottomBar,
+    lang = function() return lang end,
+    FRAME = FRAME, ADDR_MODULE = ADDR_MODULE, ADDR_RADIO = ADDR_RADIO, FW_DIR = FW_DIR,
+    bridge = { ok = bridge.ok, fw = bridge.fw, chip = bridge.chip, ota = bridge.ota },
+    files = fwFiles, scanFiles = scanFiles, verNum = verNum, chipTxt = chipTxt, cstr = cstr,
+  })
+  screen = "fw"
+end
+
+local function closeFw()
+  local wasUpdated = fw.updated()
+  fw = nil
+  collectgarbage()
+  fwFiles = scanFiles()
+  screen = "main"
+  page = 0
+  -- read everything again (the bridge may have restarted with a new firmware)
+  queue = {}
+  bridge.ok = false
+  bridge.proto = nil
+  bridge.fw = nil
+  lastInfo = 0
+  lastStatus = 0
+  libVer = -2
+  if wasUpdated and model and model.getModule then
+    -- the restarted bridge needs the receiver number of this model again
+    local m = model.getModule(0)
+    if m and m.modelId ~= nil then
+      local n = m.modelId
+      rxPush = { ADDR_MODULE, ADDR_RADIO, 0x10, 0x05, n,
+                 crc8BA({ 0x32, ADDR_MODULE, ADDR_RADIO, 0x10, 0x05, n }) }
+    end
+  end
+end
+
 local function drawMain()
   titleBar(nil)
   text(12, 2, APP_NAME, C.white)
@@ -714,6 +872,11 @@ local function drawMain()
     lang = (lang == "de") and "en" or "de"
     saveCfg()
   end, nil, true)
+
+  -- bridge firmware (highlighted when the SD card has a newer one)
+  local avail = bridgeReady() and updateAvail()
+  button(228, 6, 84, 26, avail and T("fwNew") or T("fwBtn"), openFw,
+         avail and "primary" or nil, true)
 
   local by = bottomBar()
   local nslots = 0
@@ -1139,12 +1302,13 @@ local function init()
   C.toast   = lcd.RGB(255, 220, 120)
   C.ok      = lcd.RGB(90, 200, 120)
   loadCfg()
+  fwFiles = scanFiles()
   send(0x0F)
   if crsfActive() then checkRxNum() end
 end
 
 local function run(event, touchState)
-  if event == EVT_VIRTUAL_EXIT then
+  if event == EVT_VIRTUAL_EXIT and screen ~= "fw" then
     if screen == "main" then exitReq = true
     elseif screen == "kbd" or screen == "confirm" or screen == "ports" then screen = "detail"
     else screen = "main"; page = 0 end
@@ -1162,6 +1326,17 @@ local function run(event, touchState)
   end
 
   if exitReq then return 1 end
+
+  if screen == "fw" then
+    -- the update module talks to the bridge alone and handles EXIT itself
+    buttons = {}
+    lcd.clear(C.bg)
+    if fw.run(event) == "close" then
+      closeFw()
+    else
+      return 0
+    end
+  end
 
   comm()
 

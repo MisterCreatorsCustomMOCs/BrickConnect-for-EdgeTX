@@ -2,7 +2,7 @@
 
 # Brick Connect
 
-**Version 2.3** · EdgeTX Lua tool for the **MC Brick Bridge** · made for the Flysky Paladin PL18 EV (EdgeTX)
+**Version 2.4** · EdgeTX Lua tool for the **MC Brick Bridge** · made for the Flysky Paladin PL18 EV (EdgeTX)
 
 **Author:** MisterCreators Custom MOCs
 
@@ -41,6 +41,7 @@ The **MC Brick Bridge** is a small ESP32 board on the Bluetooth port of the Pala
 - **Power** (Slow / Normal / Fast / Ludicrous on BuWizz, 40–100 % on the others) and **stop mode** (brake / coast) for each device.
 - **Blink** makes a BuWizz 3.0 or the light of a LEGO hub flash, so you can see which one it is. When connected, LEGO hubs and the BuWizz 3.0 light up in orange.
 - **Live status** for each device: connected, battery, current and signal strength.
+- **Firmware update of the bridge** straight from the radio (bridge 2.3 or newer). The **Firmware** button turns into a yellow **Update!** when the SD card holds a newer firmware for your bridge. This replaces the separate *BrickBridge Updater* tool.
 - **English and German.** Switch the language with one tap. Your choice is saved.
 - Same look and controls as **PortFinder**. Its setup **Brick Bridge** shows the devices of the model with their names, so you can test and assign every port directly.
 
@@ -48,14 +49,25 @@ The **MC Brick Bridge** is a small ESP32 board on the Bluetooth port of the Pala
 
 - Flysky Paladin PL18 EV with **EdgeTX** and the **internal CRSF patch** (internal RF module on the Bluetooth port)
 - **MC Brick Bridge 2.2** connected to the Bluetooth port (with bridge firmware 1.x the tool asks you to update)
+- For the firmware update from the radio: **MC Brick Bridge 2.3** or newer. The first 2.3 has to be flashed once over USB, because 2.3 changes the flash layout (two app slots).
 - In the model: **Model → Internal RF → CRSF** switched on
 
 ## Installation
 
 1. Download this repository (green **Code** button → **Download ZIP**) and unzip it.
 2. Connect your transmitter to your computer via USB and choose **USB Storage (SD)**.
-3. Copy `SCRIPTS/TOOLS/BrickConnect.lua` to the folder `/SCRIPTS/TOOLS/` on the radio.
+3. Copy these files to the SD card of the radio:
+
+   | File | Copy to |
+   |---|---|
+   | `SCRIPTS/TOOLS/BrickConnect.lua` | `/SCRIPTS/TOOLS/` |
+   | `SCRIPTS/TOOLS/BrickConnect/update.lua` | `/SCRIPTS/TOOLS/BrickConnect/` (create the folder) |
+   | `BRICKBRIDGE/mc-brick-bridge-<version>-<chip>-ota.bin` | `/BRICKBRIDGE/` (create the folder) |
+
+   If you used the *BrickBridge Updater* before, delete `/SCRIPTS/TOOLS/BrickBridgeUpdater.lua`. It is now part of Brick Connect.
    If you used BuWizz Connect before, delete `/SCRIPTS/TOOLS/BuWizzConnect.lua` (and `BuWizzConnect.cfg`).
+
+   Do **not** put bridge firmware into `/FIRMWARE`. That folder is for the radio's own firmware, and the EdgeTX bootloader would offer to flash it onto the radio.
 4. Eject the transmitter safely.
 5. Open the **Tools** menu on the transmitter. **Brick Connect** is now listed there.
 
@@ -126,6 +138,24 @@ The ports screen shows what is plugged into each port of the hub. Tap the button
 
 **All devices** lists every device the bridge knows. A yellow bar marks the ones in the current model. Tap one to open its details, for example to add it to this model.
 
+### 6. Update the bridge firmware
+
+Tap **Firmware** in the title bar (it shows **Update!** in yellow when a newer firmware for your bridge is on the SD card).
+
+1. The title shows the bridge version and chip (ESP32 / ESP32-S3).
+2. All firmware files in `/BRICKBRIDGE` are listed with version and chip. Files for the wrong chip and files that are not an OTA image (e.g. the `-neu.bin` for USB) can't be selected.
+3. Tap a firmware, check the versions, **Start update**.
+4. Progress, speed and remaining time are shown. **Cancel**, the **<** key or the red **X** stops the update; the old firmware keeps running.
+5. At the end the bridge checks the image, restarts, and the tool shows the new version. **<** takes you back to the device list.
+
+During the update all devices are disconnected and the motors stop. The update code is only loaded while this screen is open, so Brick Connect needs no more memory than before in normal use.
+
+**Safety:**
+
+- The running firmware is never overwritten. The new one goes into the second app slot and is only activated after the bridge has verified it (ESP-IDF checksum + SHA-256).
+- Lost frames are detected (the bridge only takes chunks in order and reports its position; the tool goes back if needed).
+- Rollback: a new firmware that crashes or restarts before it has talked to the radio for a few seconds is discarded by the bootloader at the next start. The tool reports "The bridge runs <old version> again".
+
 ### Close the tool
 
 Tap the red **X** in the top right corner. The PL18 has no RTN key, so the **<** button in the top left takes you back one screen.
@@ -146,12 +176,28 @@ With **Telemetry → Discover new sensors**, the radio finds these sensors:
 
 If the bridge receives no channel data for 300 ms, all motors stop and servos go back to the centre. BuWizz and SBrick also stop on their own if the connection to the bridge is lost.
 
+## Update protocol (CRSF frame 0x8C, little endian)
+
+| Cmd | Request | Answer |
+|---|---|---|
+| 0x0F | INFO | … byte 7 chip id, byte 8 = 1 OTA possible (2.3+) |
+| 0x12 | FWINFO | 1, chip id (2), max image size (4), running slot, version string |
+| 0x20 | BEGIN size(4) | rc |
+| 0x21 | DATA off(3), up to 52 bytes | – |
+| 0x22 | STATUS | state, err, expected(4), written(4), size(4) |
+| 0x23 | END | rc |
+| 0x24 | ABORT | rc |
+
+States: 0 idle, 1 starting, 2 receiving, 3 checking, 4 done (restart), 5 error.
+Errors: 1 size, 2 wrong chip, 3 no image, 4 flash, 5 image damaged, 6 timeout, 7 aborted, 8 wrong state.
+
 ## Screenshots
 
 The screenshots were rendered with a simulator. Fonts on the real transmitter may look slightly different.
 
 ## Changelog
 
+- **v2.4**: The *BrickBridge Updater* is now part of Brick Connect: **Firmware** screen in the title bar, shows **Update!** when the SD card has a newer firmware for the bridge. The update code is loaded only while the screen is open. After an update the receiver number is sent to the restarted bridge right away.
 - **v2.3**: checks on start that the receiver number of the model is unique on the SD card and offers the next free one; the new number is sent to the bridge right away.
 - **v2.2**: Ports screen and servo mode for the BuWizz 3.0 (Powered Up ports 1–4, needs MC Brick Bridge 2.2).
 - **v2.1**: The bridge remembers up to 100 devices (needs MC Brick Bridge 2.1). The device list loads faster.
