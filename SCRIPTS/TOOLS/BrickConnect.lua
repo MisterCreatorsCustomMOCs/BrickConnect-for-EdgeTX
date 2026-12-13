@@ -1,4 +1,4 @@
--- Brick Connect v2.4 for EdgeTX (Flysky Paladin PL18 / PL18EV)
+-- Brick Connect v2.5 for EdgeTX (Flysky Paladin PL18 / PL18EV)
 -- Pairs, names and assigns BuWizz 2.0 / 3.0, SBrick / SBrick Plus and
 -- LEGO Powered Up hubs (Technic, City, BOOST Move Hub, DUPLO train) per model
 -- through the MC Brick Bridge (internal CRSF module on the Bluetooth port).
@@ -13,6 +13,10 @@
 -- (bridge 2.3 or newer). The update code is in BrickConnect/update.lua and is
 -- only loaded while that screen is open.
 --
+-- Handy screen (bridge 2.4 or newer): switches the optional Handy-Display
+-- module of the bridge on and off (own WLAN with a live web page for the phone)
+-- and shows WLAN name, password and address.
+--
 -- by MisterCreators Custom MOCs - mistercreator.de
 --
 -- Install: /SCRIPTS/TOOLS/BrickConnect.lua
@@ -20,7 +24,7 @@
 local toolName = "TNS|Brick Connect|TNE"
 
 local APP_NAME = "Brick Connect"
-local VERSION  = "v2.4"
+local VERSION  = "v2.5"
 local AUTHOR   = "MisterCreators Custom MOCs"
 
 ---------------------------------------------------------------------
@@ -102,6 +106,18 @@ local TXT = {
     angular = "Winkelmotor",
     fwBtn = "Firmware", fwNew = "Update!", fwAvail = "Bridge-Update verfügbar: %s",
     noModule = "update.lua fehlt in /SCRIPTS/TOOLS/BrickConnect",
+    phoneBtn = "Handy", phoneTitle = "Handy-Display",
+    phoneSub = "Live-Anzeige auf dem Handy, ohne App",
+    phoneNeedFw = "Dafür braucht die Bridge Firmware 2.4 oder neuer.",
+    phoneNeedFw2 = "Update über den Firmware-Knopf.",
+    phStOff = "Aus", phStOn = "An - WLAN aktiv", phStTimeout = "Pausiert - %d Min. kein Handy verbunden",
+    phStErr = "Konnte nicht starten (zu wenig Speicher)",
+    phOn = "Einschalten", phOff = "Ausschalten", phRestart = "WLAN wieder starten",
+    phWlan = "WLAN", phPw = "Passwort", phAddr = "Adresse", phClients = "Handys verbunden",
+    phHint1 = "Handy mit dem WLAN verbinden, die Seite öffnet sich meist selbst.",
+    phHint2 = "Sonst im Browser 192.168.4.1 aufrufen.", phTimeoutHint = "Startet beim nächsten Einschalten der Bridge wieder.",
+    phOffHint1 = "Ist es aus, läuft auf der Bridge kein WLAN.",
+    phOffHint2 = "Die Einstellung bleibt nach dem Ausschalten der Funke erhalten.",
   },
   en = {
     receiver = "Receiver %d",
@@ -159,6 +175,18 @@ local TXT = {
     angular = "angular motor",
     fwBtn = "Firmware", fwNew = "Update!", fwAvail = "Bridge update available: %s",
     noModule = "update.lua missing in /SCRIPTS/TOOLS/BrickConnect",
+    phoneBtn = "Phone", phoneTitle = "Phone display",
+    phoneSub = "Live view on your phone, no app needed",
+    phoneNeedFw = "This needs bridge firmware 2.4 or newer.",
+    phoneNeedFw2 = "Update with the Firmware button.",
+    phStOff = "Off", phStOn = "On - WLAN active", phStTimeout = "Paused - no phone for %d min",
+    phStErr = "Could not start (not enough memory)",
+    phOn = "Switch on", phOff = "Switch off", phRestart = "Start WLAN again",
+    phWlan = "WLAN", phPw = "Password", phAddr = "Address", phClients = "Phones connected",
+    phHint1 = "Connect the phone to the WLAN - the page usually opens by itself,",
+    phHint2 = "otherwise open 192.168.4.1 in the browser.", phTimeoutHint = "Starts again the next time the bridge is switched on.",
+    phOffHint1 = "When it is off, the bridge runs no WLAN.",
+    phOffHint2 = "The setting is kept when the radio is switched off.",
   },
 }
 
@@ -192,7 +220,7 @@ local TACHO = { [0x26] = true, [0x27] = true, [0x2E] = true, [0x2F] = true, [0x3
 local W, H
 local C = {}
 local lang = "en"
-local screen = "main"     -- main | scan | lib | detail | ports | kbd | confirm | rxnum | fw
+local screen = "main"     -- main | scan | lib | detail | ports | kbd | confirm | rxnum | fw | phone
 local buttons = {}
 local exitReq = false
 local toast, toastUntil = nil, 0
@@ -200,7 +228,8 @@ local page = 0
 
 local bridge = { ok = false, model = 0, scanState = 0, scanCount = 0, ver = -1,
                  nslots = 0, slots = {}, lastRx = 0, proto = nil, firstRx = 0,
-                 fw = nil, chip = nil, ota = nil }   -- firmware version, chip, OTA possible
+                 fw = nil, chip = nil, ota = nil,    -- firmware version, chip, OTA possible
+                 features = 0 }                      -- 2.4+: bit0 Handy-Display
 local lib = {}            -- [0..23]
 local libVer = -2
 local scan = {}
@@ -218,6 +247,8 @@ local rxPush = nil        -- model select frame for the bridge (after a change)
 local fwFiles = {}        -- bridge firmware files on the SD card
 local fwHinted = false    -- "update available" shown once
 local fw = nil            -- update module while the firmware screen is open
+local web = nil           -- Handy-Display state (answer of 0x30)
+local lastWeb = 0
 
 local function T(k) return TXT[lang][k] or k end
 
@@ -584,6 +615,7 @@ local function handleFrame(d)
     bridge.fw = string.format("%d.%d.%d", d[4] or 0, d[5] or 0, d[6] or 0)
     bridge.chip = d[11]
     bridge.ota = (d[12] == 1)          -- 2.3+: update from the radio possible
+    bridge.features = d[13] or 0       -- 2.4+: bit0 Handy-Display
     if not fwHinted then
       local v = updateAvail()
       if v then toastMsg(string.format(T("fwAvail"), v)) end
@@ -637,6 +669,15 @@ local function handleFrame(d)
       end
     end
 
+  elseif cmd == 0x30 then
+    local ssid = cstr(d, 8)
+    web = { en = d[4] == 1, state = d[5] or 0, clients = d[6] or 0, timeout = d[7] or 10,
+            ssid = ssid, pw = cstr(d, 9 + #ssid) }
+
+  elseif cmd == 0x31 then
+    if s8(d[4]) < 0 then toastMsg(T("failed")) end
+    lastWeb = 0          -- read the new state right away
+
   elseif cmd == 0x10 then
     local p = { idx = d[4], conn = d[5] == 1, n = d[6] or 0, io = {}, sv = {} }
     for k = 1, p.n do
@@ -676,6 +717,11 @@ local function comm()
     send(0x01, { statusPage })
     if bridge.nslots > PER_PAGE then statusPage = 1 - statusPage end
     lastStatus = t
+  end
+
+  if screen == "phone" and t - lastWeb > 50 and not queueHas(0x30) and #queue < 4 then
+    send(0x30)
+    lastWeb = t
   end
 
   if screen == "ports" and detailIdx and t - lastPorts > 50 and not queueHas(0x10) and #queue < 4 then
@@ -862,6 +908,83 @@ local function closeFw()
   end
 end
 
+-- Handy-Display: optional module of the bridge (2.4+)
+local function hasWeb()
+  return bridgeReady() and (bridge.features or 0) % 2 == 1
+end
+
+local function openPhone()
+  web = nil
+  lastWeb = 0
+  screen = "phone"
+end
+
+local function drawPhone()
+  titleBar(T("phoneTitle"), function() screen = "main"; page = 0 end, T("phoneSub"))
+  local by = bottomBar()
+  if not bridgeReady() then
+    drawNoBridge(110)
+    return
+  end
+  if not hasWeb() then
+    text(W / 2, 100, T("phoneNeedFw"), CENTER + C.white)
+    text(W / 2, 126, T("phoneNeedFw2"), CENTER + SMLSIZE + C.text)
+    text(W / 2, 160, "Bridge: " .. (bridge.fw or "?"), CENTER + SMLSIZE + C.text)
+    return
+  end
+  if not web then
+    text(W / 2, 120, "...", CENTER + C.text)
+    return
+  end
+
+  -- state
+  local col, st = C.text, T("phStOff")
+  if web.state == 1 then col, st = C.ok, T("phStOn")
+  elseif web.state == 2 then col, st = C.accent, string.format(T("phStTimeout"), web.timeout)
+  elseif web.state == 3 then col, st = C.danger, T("phStErr") end
+  rect(6, 46, W - 12, 34, C.bar)
+  rect(6, 46, 5, 34, col)
+  text(20, 54, st, col)
+
+  local y = 90
+  if web.en and web.state == 1 then
+    local rows = {
+      { T("phWlan"), web.ssid },
+      { T("phPw"), web.pw },
+      { T("phAddr"), "http://192.168.4.1" },
+      { T("phClients"), tostring(web.clients) },
+    }
+    for i = 1, #rows do
+      text(20, y, rows[i][1], SMLSIZE + C.text)
+      text(170, y - 2, rows[i][2], C.white)
+      y = y + 26
+    end
+    text(20, y + 6, T("phHint1"), SMLSIZE + C.text)
+    text(20, y + 24, T("phHint2"), SMLSIZE + C.text)
+  else
+    if web.en and web.state == 2 then
+      text(20, y, T("phWlan") .. ": " .. web.ssid, SMLSIZE + C.text)
+      text(20, y + 26, T("phTimeoutHint"), SMLSIZE + C.text)
+    else
+      text(20, y, T("phOffHint1"), SMLSIZE + C.text)
+      text(20, y + 18, T("phOffHint2"), SMLSIZE + C.text)
+    end
+  end
+
+  -- switch
+  local label, style, on = T("phOn"), "primary", 1
+  if web.en and (web.state == 2 or web.state == 3) then
+    label = T("phRestart")
+  elseif web.en then
+    label, style, on = T("phOff"), "danger", 0
+  end
+  button(6, by + 7, W - 12, 40, label, function()
+    send(0x31, { on })
+    web.en = (on == 1)
+  end, style)
+  drawToast(by - 34)
+end
+
 local function drawMain()
   titleBar(nil)
   text(12, 2, APP_NAME, C.white)
@@ -877,6 +1000,9 @@ local function drawMain()
   local avail = bridgeReady() and updateAvail()
   button(228, 6, 84, 26, avail and T("fwNew") or T("fwBtn"), openFw,
          avail and "primary" or nil, true)
+
+  -- optional Handy-Display module (bridge 2.4+)
+  button(318, 6, 84, 26, T("phoneBtn"), openPhone, (not bridgeReady()) and "off" or nil, true)
 
   local by = bottomBar()
   local nslots = 0
@@ -1350,6 +1476,7 @@ local function run(event, touchState)
   elseif screen == "kbd" then drawKbd()
   elseif screen == "confirm" then drawConfirm()
   elseif screen == "rxnum" then drawRxNum()
+  elseif screen == "phone" then drawPhone()
   end
   return 0
 end

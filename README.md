@@ -156,6 +156,17 @@ During the update all devices are disconnected and the motors stop. The update c
 - Lost frames are detected (the bridge only takes chunks in order and reports its position; the tool goes back if needed).
 - Rollback: a new firmware that crashes or restarts before it has talked to the radio for a few seconds is discarded by the bootloader at the next start. The tool reports "The bridge runs <old version> again".
 
+### 7. Phone display (bridge 2.4 or newer)
+
+Tap **Phone** in the title bar. There you switch the optional phone display of the bridge on and off. When it is on, the screen shows the WLAN name, the password and the address:
+
+1. Connect the phone to the WLAN **BrickBridge-XXXX** with the password shown.
+2. The page usually opens by itself; otherwise open **http://192.168.4.1** in the browser.
+
+The page shows the devices of the model with state, battery and current, and the 16 channels. No app is needed. When no phone connects for 10 minutes, the bridge switches the WLAN off (**Paused**); **Start WLAN again** brings it back. When the module is off, the bridge runs no WLAN at all.
+
+With an older bridge firmware the screen says that bridge 2.4 is needed.
+
 ### Close the tool
 
 Tap the red **X** in the top right corner. The PL18 has no RTN key, so the **<** button in the top left takes you back one screen.
@@ -187,6 +198,10 @@ If the bridge receives no channel data for 300 ms, all motors stop and servos go
 | 0x22 | STATUS | state, err, expected(4), written(4), size(4) |
 | 0x23 | END | rc |
 | 0x24 | ABORT | rc |
+| 0x30 | WEB_GET | enabled, state (0 off, 1 on, 2 paused, 3 error), phones, timeout min, ssid\0, password\0 |
+| 0x31 | WEB_SET on | rc |
+
+INFO byte 9 (bridge 2.4+): feature bits, bit 0 = phone display available.
 
 States: 0 idle, 1 starting, 2 receiving, 3 checking, 4 done (restart), 5 error.
 Errors: 1 size, 2 wrong chip, 3 no image, 4 flash, 5 image damaged, 6 timeout, 7 aborted, 8 wrong state.
@@ -197,6 +212,7 @@ The screenshots were rendered with a simulator. Fonts on the real transmitter ma
 
 ## Changelog
 
+- **v2.5**: **Phone** screen: switches the optional phone display of the MC Brick Bridge 2.4 on and off and shows WLAN name, password and address.
 - **v2.4**: The *BrickBridge Updater* is now part of Brick Connect: **Firmware** screen in the title bar, shows **Update!** when the SD card has a newer firmware for the bridge. The update code is loaded only while the screen is open. After an update the receiver number is sent to the restarted bridge right away.
 - **v2.3**: checks on start that the receiver number of the model is unique on the SD card and offers the next free one; the new number is sent to the bridge right away.
 - **v2.2**: Ports screen and servo mode for the BuWizz 3.0 (Powered Up ports 1–4, needs MC Brick Bridge 2.2).
