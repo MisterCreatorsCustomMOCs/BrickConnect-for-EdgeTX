@@ -167,6 +167,8 @@ The page shows the devices of the model with state, battery and current, and the
 
 With an older bridge firmware the screen says that bridge 2.4 is needed.
 
+**Data from the radio on the phone (bridge 2.6+):** copy `SCRIPTS/FUNCTIONS/BBData.lua` to `/SCRIPTS/FUNCTIONS/` and add it once under *Radio settings → Global functions*: switch **ON**, function **Lua script**, value **BBData**. Then the phone page can show the model name, timers, the radio battery and every telemetry sensor of the model as tiles. With LightPad 1.7 the LightPad buttons can also be shown and switched on the phone.
+
 ### Close the tool
 
 Tap the red **X** in the top right corner. The PL18 has no RTN key, so the **<** button in the top left takes you back one screen.
@@ -202,6 +204,20 @@ If the bridge receives no channel data for 300 ms, all motors stop and servos go
 | 0x31 | WEB_SET on | rc |
 
 INFO byte 9 (bridge 2.4+): feature bits, bit 0 = phone display available.
+
+Function script BBData.lua (bridge 2.6+, no answers):
+
+| Cmd | Request |
+|---|---|
+| 0x40 | VALUES n x (key, int32 LE value x100): key 1 radio battery, 2-4 timer 1-3, 32+i sensor i |
+| 0x41 | NAME model name\0, sensor count |
+| 0x42 | SENSOR i, prec, unit\0, name\0 |
+| 0x43 | TIMER i, name\0 |
+| 0x44 | LPCFG stream, mask lo, mask hi (LightPad 1.7+ buttons shown, bit 8 = hazards) |
+| 0x45 | LPNAME stream, button 1-9, name\0 (UTF-8) |
+| 0x47 | LPSTATE n x (stream, states hi, states lo, hazards) |
+
+From the bridge to BBData: 0xC6 LPTAP stream, button, seq (a tap on the phone; BBData hands it to the LightPad widget over shm var 16).
 
 States: 0 idle, 1 starting, 2 receiving, 3 checking, 4 done (restart), 5 error.
 Errors: 1 size, 2 wrong chip, 3 no image, 4 flash, 5 image damaged, 6 timeout, 7 aborted, 8 wrong state.

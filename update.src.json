@@ -1,0 +1,10 @@
+{
+ "id": "brickconnect", "name": "Brick Connect + BBData", "version": "2.5",
+ "detect": "/SCRIPTS/TOOLS/BrickConnect.lua",
+ "note": "BBData: Globale Funktionen > Lua Skript > BBData",
+ "files": [
+  {"src": "SCRIPTS/TOOLS/BrickConnect.lua", "dst": "/SCRIPTS/TOOLS/"},
+  {"src": "SCRIPTS/TOOLS/BrickConnect/update.lua", "dst": "/SCRIPTS/TOOLS/BrickConnect/"},
+  {"src": "SCRIPTS/FUNCTIONS/BBData.lua", "dst": "/SCRIPTS/FUNCTIONS/"}
+ ]
+}
