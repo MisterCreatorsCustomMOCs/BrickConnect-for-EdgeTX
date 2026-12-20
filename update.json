@@ -1,15 +1,15 @@
 {
  "id": "brickconnect",
  "name": "Brick Connect + BBData",
- "version": "2.5",
+ "version": "2.6",
  "detect": "/SCRIPTS/TOOLS/BrickConnect.lua",
  "note": "BBData: Globale Funktionen > Lua Skript > BBData",
  "files": [
   {
    "src": "SCRIPTS/TOOLS/BrickConnect.lua",
    "dst": "/SCRIPTS/TOOLS/BrickConnect.lua",
-   "size": 52796,
-   "sha256": "d0e261dc502be3556bad49ff9011f4422097d8ce25daab990f8159a08d0aa9b5"
+   "size": 53398,
+   "sha256": "8185d907ab04ce71423bc3abc1787506d0d4ee816bd42488053c5b115fc83a84"
   },
   {
    "src": "SCRIPTS/TOOLS/BrickConnect/update.lua",

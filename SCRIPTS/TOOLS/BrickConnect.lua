@@ -1,4 +1,4 @@
--- Brick Connect v2.5 for EdgeTX (Flysky Paladin PL18 / PL18EV)
+-- Brick Connect v2.6 for EdgeTX (Flysky Paladin PL18 / PL18EV)
 -- Pairs, names and assigns BuWizz 2.0 / 3.0, SBrick / SBrick Plus and
 -- LEGO Powered Up hubs (Technic, City, BOOST Move Hub, DUPLO train) per model
 -- through the MC Brick Bridge (internal CRSF module on the Bluetooth port).
@@ -24,7 +24,7 @@
 local toolName = "TNS|Brick Connect|TNE"
 
 local APP_NAME = "Brick Connect"
-local VERSION  = "v2.5"
+local VERSION  = "v2.6"
 local AUTHOR   = "MisterCreators Custom MOCs"
 
 ---------------------------------------------------------------------
@@ -413,6 +413,21 @@ end
 ---------------------------------------------------------------------
 -- Config (language)
 ---------------------------------------------------------------------
+
+-- language shared by all MisterCreators programs (wins over the own setting)
+local LANG_FILE = "/SCRIPTS/mclang.txt"
+local function sharedLang()
+  local f = io.open(LANG_FILE, "r")
+  if not f then return nil end
+  local l = string.match(io.read(f, 64) or "", "lang=(%a%a)")
+  io.close(f)
+  if l == "de" or l == "en" then return l end
+end
+local function saveSharedLang(l)
+  local f = io.open(LANG_FILE, "w")
+  if f then io.write(f, "lang=" .. l .. "\n"); io.close(f) end
+end
+
 local function loadCfg()
   local hasLang = false
   local f = io.open(CFG.cfgFile, "r")
@@ -422,6 +437,8 @@ local function loadCfg()
     if string.find(s, "lang=de", 1, true) then lang = "de"; hasLang = true
     elseif string.find(s, "lang=en", 1, true) then lang = "en"; hasLang = true end
   end
+  local sl = sharedLang()
+  if sl then lang = sl; hasLang = true end
   if not hasLang and getGeneralSettings then
     local ok, gs = pcall(getGeneralSettings)
     if ok and gs and type(gs.language) == "string" and
@@ -432,6 +449,7 @@ local function loadCfg()
 end
 
 local function saveCfg()
+  if sharedLang() ~= lang then saveSharedLang(lang) end
   local f = io.open(CFG.cfgFile, "w")
   if f then
     io.write(f, "lang=" .. lang)

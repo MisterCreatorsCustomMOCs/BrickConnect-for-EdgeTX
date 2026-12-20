@@ -2,7 +2,7 @@
 
 # Brick Connect
 
-**Version 2.4** · EdgeTX Lua tool for the **MC Brick Bridge** · made for the Flysky Paladin PL18 EV (EdgeTX)
+**Version 2.6** · EdgeTX Lua tool for the **MC Brick Bridge** · made for the Flysky Paladin PL18 EV (EdgeTX)
 
 **Author:** MisterCreators Custom MOCs
 
@@ -228,6 +228,7 @@ The screenshots were rendered with a simulator. Fonts on the real transmitter ma
 
 ## Changelog
 
+- **v2.6**: The language (DE / EN) is shared with all MisterCreators programs (`/SCRIPTS/mclang.txt`): ModelShare, PortFinder, LightPad, MC Update Center, LED Finder.
 - **v2.5**: **Phone** screen: switches the optional phone display of the MC Brick Bridge 2.4 on and off and shows WLAN name, password and address.
 - **v2.4**: The *BrickBridge Updater* is now part of Brick Connect: **Firmware** screen in the title bar, shows **Update!** when the SD card has a newer firmware for the bridge. The update code is loaded only while the screen is open. After an update the receiver number is sent to the restarted bridge right away.
 - **v2.3**: checks on start that the receiver number of the model is unique on the SD card and offers the next free one; the new number is sent to the bridge right away.
