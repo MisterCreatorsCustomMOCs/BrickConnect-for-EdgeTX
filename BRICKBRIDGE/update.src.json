@@ -1,5 +1,5 @@
 {
- "id": "brickbridge", "name": "MC Brick Bridge", "version": "2.9.1",
+ "id": "brickbridge", "name": "MC Brick Bridge", "version": "2.10.2",
  "note": "Die Bridge startet nach der Installation neu.",
  "bridge": {"src": "mc-brick-bridge-*-esp32s3-ota.bin", "chip": "esp32s3", "latest": true}
 }
