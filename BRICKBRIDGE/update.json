@@ -1,12 +1,12 @@
 {
  "id": "brickbridge",
  "name": "MC Brick Bridge",
- "version": "2.10.3",
+ "version": "2.10.4",
  "note": "Die Bridge startet nach der Installation neu.",
  "bridge": {
-  "src": "mc-brick-bridge-2.10.3-esp32s3-ota.bin",
-  "size": 1353664,
-  "sha256": "3b424387f510114322463518294e223e4d71905263365476323e119b239445fe",
+  "src": "mc-brick-bridge-2.10.4-esp32s3-ota.bin",
+  "size": 1353824,
+  "sha256": "36c10f46236ff4a586a198dbfba8193d56f14bd80344387e4caf00b420b8091f",
   "chip": "esp32s3"
  }
 }
